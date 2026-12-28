@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local Cricket Connect</title>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--line:#26364e;--muted:#9aabc2;--text:#f4f7fb;--accent:#35c98a;--danger:#ff7474}
+    *{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#09111d,#101b2d);color:var(--text);font:15px Arial,sans-serif}
+    .wrap{max-width:900px;margin:auto;padding:22px 16px 60px}.hero{padding:22px 0}.eyebrow{color:var(--accent);font-size:12px;letter-spacing:2px;font-weight:bold}
+    h1{font-size:30px;margin:8px 0}p{color:var(--muted);line-height:1.5}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
+    input,select,button{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);background:#0d1726;color:var(--text);margin:6px 0 12px;font-size:15px}
+    button{background:var(--accent);color:#062016;border:0;font-weight:bold;cursor:pointer}button.secondary{background:#24344b;color:var(--text);border:1px solid var(--line)}
+    button:disabled{opacity:.5;cursor:not-allowed}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hidden{display:none}.muted{color:var(--muted);font-size:13px}.status{padding:12px;border-radius:10px;background:#0d1726;margin:10px 0;color:var(--muted);white-space:pre-wrap}
+    .team{border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}.pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#203b35;color:#8ce2bc;font-size:12px}
+    @media(max-width:600px){.row{grid-template-columns:1fr}h1{font-size:25px}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="eyebrow">LOCAL CRICKET CONNECT</div>
+    <h1>Build your team. Find your match.</h1>
+    <p>Phase 2 foundation: Google account sign-in, profile, team levels and player registration.</p>
+  </div>
+  <div class="card" id="loginCard">
+    <h2>Sign in</h2>
+    <p>Use your Google account to continue. Only Google sign-in is accepted.</p>
+    <button id="googleBtn" onclick="signIn()">Continue with Google</button>
+    <div class="muted">Your account identity is verified by the backend before data access.</div>
+  </div>
+  <div id="app" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div><div class="muted">SIGNED IN AS</div><strong id="userName"></strong><div class="muted" id="userEmail"></div></div>
+        <div style="text-align:right"><button class="secondary" onclick="signOutUser()">Sign out</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Create a team level</h2>
+      <input id="levelName" placeholder="Example: Beginner, Intermediate, Corporate">
+      <input id="levelDescription" placeholder="Description (optional)">
+      <button onclick="createLevel()">Add level</button>
+    </div>
+    <div class="card">
+      <h2>Create your team</h2>
+      <input id="teamName" placeholder="Team name">
+      <div class="row">
+        <select id="teamLevel"><option value="">Select team level</option></select>
+        <input id="teamCity" placeholder="City / Area (optional)">
+      </div>
+      <button onclick="createTeam()">Create team</button>
+    </div>
+    <div class="card">
+      <h2>Add player</h2>
+      <select id="playerTeam"><option value="">Select your team</option></select>
+      <input id="playerName" placeholder="Player name">
+      <select id="playerRole">
+        <option value="ALL_ROUNDER">All-rounder</option><option value="BATTER">Batter</option>
+        <option value="BOWLER">Bowler</option><option value="WICKET_KEEPER">Wicket keeper</option>
+      </select>
+      <button onclick="addPlayer()">Add player</button>
+      <div id="roster"></div>
+    </div>
+    <div class="card">
+      <h2>My teams</h2>
+      <div id="teams"></div>
+    </div>
+  </div>
+  <div class="status" id="status">Ready. Sign in to begin.</div>
+</div>
+<script>
+  const FIREBASE_CONFIG = <?!= JSON.stringify(getPublicConfig_()) ?>;
+  let auth = null, currentUser = null, currentToken = null, bootstrap = null;
+  function setStatus(message){document.getElementById('status').textContent=message;}
+  function initFirebase(){
+    if(!FIREBASE_CONFIG.apiKey || !FIREBASE_CONFIG.authDomain || !FIREBASE_CONFIG.projectId || !FIREBASE_CONFIG.appId){
+      setStatus('Firebase setup incomplete. Follow docs/SETUP.md and add Script Properties.'); return;
+    }
+    if(!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+    auth=firebase.auth();
+    auth.onAuthStateChanged(async user=>{
+      currentUser=user;
+      if(user){ try { await loadApp(); } catch(e){setStatus(e.message||String(e));} }
+      else { document.getElementById('loginCard').classList.remove('hidden'); document.getElementById('app').classList.add('hidden'); }
+    });
+  }
+  async function signIn(){
+    try{
+      if(!auth) initFirebase();
+      const provider=new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({prompt:'select_account'});
+      await auth.signInWithPopup(provider);
+    }catch(e){setStatus('Sign-in failed: '+(e.message||e));}
+  }
+  async function signOutUser(){if(auth) await auth.signOut(); setStatus('Signed out.');}
+  async function token(){if(!currentUser) throw new Error('Please sign in.'); return await currentUser.getIdToken(true);}
+  function serverCall(name,args){
+    return new Promise((resolve,reject)=>{
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(err=>reject(new Error(err.message||String(err))))[name](...args);
+    });
+  }
+  async function loadApp(){
+    currentToken=await token();
+    bootstrap=await serverCall('apiGetBootstrap',[currentToken]);
+    document.getElementById('loginCard').classList.add('hidden');
+    document.getElementById('app').classList.remove('hidden');
+    document.getElementById('userName').textContent=bootstrap.user.display_name||'Google user';
+    document.getElementById('userEmail').textContent=bootstrap.user.email;
+    renderLevels(); renderTeams(); setStatus('Signed in and backend identity verified.');
+  }
+  function renderLevels(){
+    const s=document.getElementById('teamLevel'); s.innerHTML='<option value="">Select team level</option>';
+    bootstrap.levels.forEach(l=>s.add(new Option(l.level_name,l.level_id)));
+  }
+  function renderTeams(){
+    const s=document.getElementById('playerTeam'); s.innerHTML='<option value="">Select your team</option>';
+    bootstrap.teams.forEach(t=>s.add(new Option(t.team_name,t.team_id)));
+    document.getElementById('teams').innerHTML=bootstrap.teams.length?bootstrap.teams.map(t=>`<div class="team"><strong>${escapeHtml(t.team_name)}</strong> <span class="pill">${escapeHtml(t.level_name)}</span><div class="muted">${escapeHtml(t.city||'')}</div></div>`).join(''):'<p>No teams yet. Create your first team above.</p>';
+  }
+  function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+  async function createLevel(){
+    try{
+      const payload={levelName:document.getElementById('levelName').value,description:document.getElementById('levelDescription').value};
+      let r=await serverCall('apiCreateLevel',[await token(),payload]);
+      if(r.requiresConfirmation && confirm(r.message)){payload.confirmDuplicate=true;r=await serverCall('apiCreateLevel',[await token(),payload]);}
+      if(!r.ok) return setStatus(r.message||'Could not create level.');
+      document.getElementById('levelName').value='';document.getElementById('levelDescription').value='';
+      await loadApp();setStatus('Team level created.');
+    }catch(e){setStatus(e.message);}
+  }
+  async function createTeam(){
+    try{
+      const payload={teamName:document.getElementById('teamName').value,levelId:document.getElementById('teamLevel').value,city:document.getElementById('teamCity').value};
+      let r=await serverCall('apiCreateTeam',[await token(),payload]);
+      if(r.requiresConfirmation && confirm(r.message)){payload.confirmDuplicate=true;r=await serverCall('apiCreateTeam',[await token(),payload]);}
+      if(!r.ok) return setStatus(r.message||'Could not create team.');
+      document.getElementById('teamName').value='';await loadApp();setStatus('Team created successfully.');
+    }catch(e){setStatus(e.message);}
+  }
+  async function addPlayer(){
+    try{
+      const payload={teamId:document.getElementById('playerTeam').value,playerName:document.getElementById('playerName').value,role:document.getElementById('playerRole').value};
+      let r=await serverCall('apiAddPlayer',[await token(),payload]);
+      if(r.requiresConfirmation && confirm(r.message)){payload.confirmDuplicate=true;r=await serverCall('apiAddPlayer',[await token(),payload]);}
+      if(!r.ok) return setStatus(r.message||'Could not add player.');
+      document.getElementById('playerName').value='';await loadRoster(payload.teamId);setStatus('Player added.');
+    }catch(e){setStatus(e.message);}
+  }
+  async function loadRoster(teamId){
+    const list=await serverCall('apiListTeamPlayers',[await token(),teamId]);
+    document.getElementById('roster').innerHTML='<h3>Roster</h3>'+ (list.length?list.map(p=>`<div class="team">${escapeHtml(p.player_name)} <span class="pill">${escapeHtml(p.role)}</span></div>`).join(''):'<p class="muted">No players added yet.</p>');
+  }
+  document.getElementById('playerTeam').addEventListener('change',e=>{if(e.target.value)loadRoster(e.target.value).catch(err=>setStatus(err.message));});
+  initFirebase();
+</script>
+</body>
+</html>

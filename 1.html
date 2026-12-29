@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="te">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GullyLive Cricket — Matches & Live Scoring</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --bg: #0b1220; --card: #151f33; --line: #27344f;
+      --txt: #f1f5f9; --muted: #94a3b8;
+      --pri: #2563eb; --ok: #16a34a; --warn: #dc2626; --sec: #334155;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--txt); padding: 14px; }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .space { justify-content: space-between; }
+    h1, h2, h3 { margin: 0 0 8px 0; }
+    input, select { background: #0b1220; color: var(--txt); border: 1px solid var(--line); padding: 9px 10px; border-radius: 8px; min-width: 140px; }
+    button { background: var(--pri); color: #fff; border: 0; padding: 9px 13px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    button.sec { background: var(--sec); }
+    button.ok { background: var(--ok); }
+    button.warn { background: var(--warn); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tabs button { background: transparent; border: 1px solid var(--line); }
+    .tabs button.active { background: var(--pri); border-color: var(--pri); }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #0f766e; }
+    .badge.warn { background: #991b1b; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .item { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 8px; background: #0f172a; }
+    .score { font-size: 28px; font-weight: 800; }
+    .hidden { display: none; }
+    .log { max-height: 180px; overflow: auto; font-size: 13px; background: #0b1220; padding: 8px; border-radius: 8px; border: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="row space">
+      <div>
+        <h2>🏏 GullyLive Cricket</h2>
+        <div class="muted">Zero-Cost • GitHub + Google Sheets + Apps Script</div>
+      </div>
+      <div id="userBox" class="row">
+        <span id="userBadge" class="badge hidden"></span>
+        <button id="logoutBtn" class="sec hidden" onclick="logout()">Logout</button>
+      </div>
+    </div>
+
+    <div id="loginPanel" style="margin-top:12px;">
+      <div class="row">
+        <div id="g_id_signin"></div>
+        <span class="muted">లేదా (టెస్టింగ్ కోసం Gmail ఎంటర్ చేయండి):</span>
+        <input id="manualEmail" type="email" placeholder="yourname@gmail.com" />
+        <input id="manualName" placeholder="Your Name" />
+        <button onclick="manualGmailLogin()">Login with Gmail</button>
+      </div>
+      <div id="loginMsg" class="muted" style="margin-top:6px;"></div>
+    </div>
+  </div>
+
+  <div id="appArea" class="hidden">
+    <div class="card tabs row">
+      <button id="tabBtnTeams" class="active" onclick="showTab('teams')">1. My Teams & Players</button>
+      <button id="tabBtnMatches" onclick="showTab('matches')">2. Open Matches & Requests</button>
+      <button id="tabBtnScore" onclick="showTab('score')">3. Live Scoring</button>
+      <button class="sec" style="margin-left:auto;" onclick="refreshAll()">↻ Refresh Data</button>
+    </div>
+
+    <!-- TEAMS TAB -->
+    <section id="tabTeams">
+      <div class="card">
+        <h3>Create Team</h3>
+        <div class="row">
+          <input id="tmName" placeholder="Team Name" />
+          <select id="tmLevel">
+            <option value="Gully">Gully</option>
+            <option value="Tennis-Ball Box">Tennis-Ball Box</option>
+            <option value="Leather Club">Leather Club</option>
+          </select>
+          <input id="tmCity" placeholder="Area / City (e.g. Kukatpally)" />
+          <button onclick="handleCreateTeam()">Create Team</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Add Player to Team</h3>
+        <div class="row">
+          <select id="plTeamSelect"></select>
+          <input id="plName" placeholder="Player Name" />
+          <select id="plRole">
+            <option value="Batter">Batter</option>
+            <option value="Bowler">Bowler</option>
+            <option value="All-Rounder">All-Rounder</option>
+            <option value="WK">WK</option>
+          </select>
+          <input id="plJersey" placeholder="Jersey #" style="width:95px;min-width:80px;" />
+          <button onclick="handleAddPlayer()">Add Player</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Teams List</h3>
+        <div id="teamsList" class="muted">No teams loaded yet.</div>
+      </div>
+    </section>
+
+    <!-- MATCHES TAB -->
+    <section id="tabMatches" class="hidden">
+      <div class="card">
+        <h3>Create Open Match</h3>
+        <div class="row">
+          <select id="mtHostTeam"></select>
+          <input id="mtVenue" placeholder="Ground / Place" />
+          <input id="mtTime" placeholder="Date & Time (e.g. Sun 7:00 AM)" />
+          <select id="mtNbRun">
+            <option value="1">No-Ball: +1 Run</option>
+            <option value="0">No-Ball: 0 Run</option>
+          </select>
+          <select id="mtFreeHit">
+            <option value="1">Free Hit: Enabled</option>
+            <option value="0">Free Hit: Disabled</option>
+          </select>
+          <select id="mtStrikeRule">
+            <option value="intl">Strike: International</option>
+            <option value="custom">Strike: Custom (Odd=Same)</option>
+          </select>
+          <button onclick="handleCreateOpenMatch()">Post Open Match</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row space">
+          <h3>Open / Active Matches</h3>
+          <div class="row">
+            <select id="filterLevel" onchange="renderMatches()">
+              <option value="">All Levels</option>
+              <option value="Gully">Gully</option>
+              <option value="Tennis-Ball Box">Tennis-Ball Box</option>
+              <option value="Leather Club">Leather Club</option>
+            </select>
+            <select id="reqOppTeam" title="Select your team to send match request"></select>
+          </div>
+        </div>
+        <div id="matchesList" class="muted">Loading matches...</div>
+      </div>
+    </section>
+
+    <!-- LIVE SCORING TAB -->
+    <section id="tabScore" class="hidden">
+      <div class="card">
+        <div class="row space">
+          <div>
+            <h3 id="scTitle">Select a LIVE or READY match from Matches tab</h3>
+            <div id="scMeta" class="muted"></div>
+          </div>
+          <span id="scModeBadge" class="badge">NO MATCH SELECTED</span>
+        </div>
+        <div class="score" id="scScoreLine">0/0 (0.0 Ov)</div>
+        <div id="scPlayersLine" class="muted">Striker: - | Non-Striker: - | Bowler: -</div>
+      </div>
+
+      <div class="card" id="scReadyPanel" class="hidden">
+        <h3>Start Match (Choose First Batting Team)</h3>
+        <div class="row">
+          <select id="startBatTeam"></select>
+          <button class="ok" onclick="handleStartMatch()">Start Match & Lock Rules</button>
+        </div>
+      </div>
+
+      <div class="card" id="scControls">
+        <div class="row" style="margin-bottom:10px;">
+          <input id="inpStriker" placeholder="Striker Name" />
+          <input id="inpNonStriker" placeholder="Non-Striker Name" />
+          <input id="inpBowler" placeholder="Bowler Name" />
+          <button class="sec" onclick="applyPlayers()">Set Players</button>
+        </div>
+        <div class="row">
+          <button onclick="scoreBall(0,false,false)">0</button>
+          <button onclick="scoreBall(1,false,false)">1</button>
+          <button onclick="scoreBall(2,false,false)">2</button>
+          <button onclick="scoreBall(3,false,false)">3</button>
+          <button onclick="scoreBall(4,false,false)">4</button>
+          <button onclick="scoreBall(6,false,false)">6</button>
+          <button class="warn" onclick="scoreBall(0,true,false)">WICKET</button>
+          <button class="sec" onclick="scoreBall(0,false,true)">NO BALL</button>
+          <button class="sec" onclick="handleUndo()">UNDO</button>
+          <button class="ok" onclick="handleSwitchInnings()">End Innings / Swap</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Ball-by-Ball Log</h3>
+        <div id="scLog" class="log">No balls recorded yet.</div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+  /* ================= CONFIGURATION ================= */
+  const API_URL = "YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
+  const GOOGLE_CLIENT_ID = "YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com";
+
+  let currentUser = null; // { email, name, picture }
+  let teams = [];
+  let matches = [];
+  let activeMatch = null;
+  let scoreState = defaultState();
+  let stateHistory = [];
+
+  function defaultState() {
+    return {
+      runs: 0, wickets: 0, legalBalls: 0, freeHitNext: false,
+      batters: ["Batter 1", "Batter 2"], strikerIdx: 0, bowler: "Bowler 1", logs: []
+    };
+  }
+
+  /* ================= GOOGLE AUTH ================= */
+  window.onload = () => {
+    const saved = localStorage.getItem("gl_user");
+    if (saved) {
+      currentUser = JSON.parse(saved);
+      onLoggedIn();
+    }
+    if (window.google && GOOGLE_CLIENT_ID.indexOf("YOUR_") === -1) {
+      google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleGoogleCredential
+      });
+      google.accounts.id.renderButton(document.getElementById("g_id_signin"), { theme: "outline", size: "medium" });
+    }
+  };
+
+  function handleGoogleCredential(resp) {
+    const payload = JSON.parse(atob(resp.credential.split(".")[1]));
+    if (!payload.email || !payload.email.toLowerCase().endsWith("@gmail.com")) {
+      return alert("Only @gmail.com accounts are allowed.");
+    }
+    completeLogin(payload.email.toLowerCase(), payload.name || "", payload.picture || "");
+  }
+
+  function manualGmailLogin() {
+    const email = document.getElementById("manualEmail").value.trim().toLowerCase();
+    const name = document.getElementById("manualName").value.trim() || email.split("@")[0];
+    if (!email.endsWith("@gmail.com")) {
+      document.getElementById("loginMsg").textContent = "దయచేసి చెల్లుబాటు అయ్యే @gmail.com అడ్రస్ ఇవ్వండి.";
+      return;
+    }
+    completeLogin(email, name, "");
+  }
+
+  async function completeLogin(email, name, picture) {
+    currentUser = { email, name, picture };
+    localStorage.setItem("gl_user", JSON.stringify(currentUser));
+    await apiPost("register_user", { name, picture });
+    onLoggedIn();
+  }
+
+  function onLoggedIn() {
+    document.getElementById("loginPanel").classList.add("hidden");
+    document.getElementById("appArea").classList.remove("hidden");
+    document.getElementById("userBadge").textContent = currentUser.email;
+    document.getElementById("userBadge").classList.remove("hidden");
+    document.getElementById("logoutBtn").classList.remove("hidden");
+    refreshAll();
+  }
+
+  function logout() {
+    localStorage.removeItem("gl_user");
+    location.reload();
+  }
+
+  /* ================= API HELPERS ================= */
+  async function apiGet(action, params = {}) {
+    if (API_URL.includes("YOUR_APPS_SCRIPT")) return { ok: true, teams: [], matches: [], balls: [] };
+    const qs = new URLSearchParams({ action, ...params }).toString();
+    const res = await fetch(`${API_URL}?${qs}`);
+    return res.json();
+  }
+
+  async function apiPost(action, payload = {}) {
+    if (API_URL.includes("YOUR_APPS_SCRIPT")) {
+      alert("దయచేసి API_URL లో మీ Apps Script Web App URL ని సెట్ చేయండి.");
+      return { ok: false };
+    }
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" }, // avoids CORS preflight on Apps Script
+      body: JSON.stringify({ action, email: currentUser.email, ...payload })
+    });
+    return res.json();
+  }
+
+  async function refreshAll() {
+    const [tRes, mRes] = await Promise.all([apiGet("get_teams"), apiGet("list_matches")]);
+    if (tRes.ok) teams = tRes.teams || [];
+    if (mRes.ok) matches = mRes.matches || [];
+    renderTeams();
+    renderMatches();
+    if (activeMatch) {
+      const updated = matches.find(x => x.match_id === activeMatch.match_id);
+      if (updated) openMatch(updated.match_id);
+    }
+  }
+
+  /* ================= TABS ================= */
+  function showTab(name) {
+    ["teams", "matches", "score"].forEach(t => {
+      document.getElementById("tab" + cap(t)).classList.toggle("hidden", t !== name);
+      document.getElementById("tabBtn" + cap(t)).classList.toggle("active", t === name);
+    });
+  }
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+  /* ================= TEAMS ================= */
+  function myTeams() {
+    return teams.filter(t => String(t.owner_email).toLowerCase() === currentUser.email);
+  }
+
+  function renderTeams() {
+    const mine = myTeams();
+    const opts = mine.map(t => `<option value="${t.team_id}">${t.team_name} (${t.level})</option>`).join("");
+    ["plTeamSelect", "mtHostTeam", "reqOppTeam"].forEach(id => {
+      document.getElementById(id).innerHTML = opts || `<option value="">No My Team</option>`;
+    });
+
+    const el = document.getElementById("teamsList");
+    if (!teams.length) { el.innerHTML = `<span class="muted">No teams yet. Create your first team above.</span>`; return; }
+    el.innerHTML = teams.map(t => `
+      <div class="item row space">
+        <div><strong>${t.team_name}</strong> <span class="badge">${t.level}</span><div class="muted">${t.city || "-"} • Owner: ${t.owner_email}</div></div>
+        <div class="muted">${t.team_id}</div>
+      </div>`).join("");
+  }
+
+  async function handleCreateTeam() {
+    const team_name = document.getElementById("tmName").value.trim();
+    const level = document.getElementById("tmLevel").value;
+    const city = document.getElementById("tmCity").value.trim();
+    if (!team_name) return alert("Enter team name");
+    const res = await apiPost("create_team", { team_name, level, city });
+    if (res.ok) { document.getElementById("tmName").value = ""; refreshAll(); } else alert(res.error);
+  }
+
+  async function handleAddPlayer() {
+    const team_id = document.getElementById("plTeamSelect").value;
+    const player_name = document.getElementById("plName").value.trim();
+    const role = document.getElementById("plRole").value;
+    const jersey_no = document.getElementById("plJersey").value.trim();
+    if (!team_id || !player_name) return alert("Select team & enter player name");
+    const res = await apiPost("add_player", { team_id, player_name, role, jersey_no });
+    if (res.ok) { alert("Player added!"); document.getElementById("plName").value = ""; } else alert(res.error);
+  }
+
+  /* ================= MATCHES & REQUESTS ================= */
+  async function handleCreateOpenMatch() {
+    const host_team_id = document.getElementById("mtHostTeam").value;
+    if (!host_team_id) return alert("Create a team first!");
+    const payload = {
+      host_team_id,
+      venue: document.getElementById("mtVenue").value.trim() || "TBD",
+      match_time: document.getElementById("mtTime").value.trim() || "TBD",
+      no_ball_run: Number(document.getElementById("mtNbRun").value),
+      free_hit_enabled: document.getElementById("mtFreeHit").value === "1",
+      strike_rule: document.getElementById("mtStrikeRule").value
+    };
+    const res = await apiPost("create_open_match", payload);
+    if (res.ok) { alert("Open match posted!"); refreshAll(); } else alert(res.error);
+  }
+
+  function renderMatches() {
+    const lvl = document.getElementById("filterLevel").value;
+    const list = matches.filter(m => !lvl || (m.host_team && m.host_team.level === lvl));
+    const el = document.getElementById("matchesList");
+    if (!list.length) { el.innerHTML = `<span class="muted">No matches found.</span>`; return; }
+
+    const mineIds = myTeams().map(t => t.team_id);
+
+    el.innerHTML = list.map(m => {
+      const isHost = mineIds.includes(m.host_team_id);
+      const hostName = m.host_team ? m.host_team.team_name : m.host_team_id;
+      const oppName = m.opponent_team ? m.opponent_team.team_name : (m.opponent_team_id || "Waiting...");
+      const reqBtn = (!isHost && m.status === "OPEN")
+        ? `<button onclick="sendRequest('${m.match_id}')">Send Request</button>` : "";
+      const decisionBtns = (isHost && m.request_status === "PENDING")
+        ? `<button class="ok" onclick="respondReq('${m.match_id}','ACCEPT')">Accept</button>
+           <button class="warn" onclick="respondReq('${m.match_id}','REJECT')">Reject</button>` : "";
+      const openBtn = (m.status === "READY" || m.status === "LIVE")
+        ? `<button class="sec" onclick="openMatch('${m.match_id}')">Open Scoreboard</button>` : "";
+
+      return `
+        <div class="item row space">
+          <div>
+            <strong>${hostName} vs ${oppName}</strong>
+            <span class="badge">${m.status}</span>
+            <div class="muted">${m.venue} • ${m.match_time} • Req: ${m.request_status} • NB:${m.no_ball_run} • FH:${m.free_hit_enabled}</div>
+          </div>
+          <div class="row">${reqBtn}${decisionBtns}${openBtn}</div>
+        </div>`;
+    }).join("");
+  }
+
+  async function sendRequest(match_id) {
+    const opponent_team_id = document.getElementById("reqOppTeam").value;
+    if (!opponent_team_id) return alert("Select your team in dropdown first!");
+    const venue = prompt("Confirm Venue / Place:", "");
+    const match_time = prompt("Confirm Date & Time:", "");
+    const res = await apiPost("send_match_request", { match_id, opponent_team_id, venue, match_time });
+    if (res.ok) { alert("Request sent!"); refreshAll(); } else alert(res.error);
+  }
+
+  async function respondReq(match_id, decision) {
+    const res = await apiPost("respond_request", { match_id, decision });
+    if (res.ok) refreshAll(); else alert(res.error);
+  }
+
+  /* ================= LIVE SCORING ================= */
+  function openMatch(matchId) {
+    activeMatch = matches.find(m => m.match_id === matchId);
+    if (!activeMatch) return;
+    showTab("score");
+
+    try {
+      scoreState = activeMatch.state_json && activeMatch.state_json !== "{}"
+        ? JSON.parse(activeMatch.state_json)
+        : defaultState();
+    } catch { scoreState = defaultState(); }
+
+    const hostName = activeMatch.host_team ? activeMatch.host_team.team_name : activeMatch.host_team_id;
+    const oppName = activeMatch.opponent_team ? activeMatch.opponent_team.team_name : activeMatch.opponent_team_id;
+    document.getElementById("scTitle").textContent = `${hostName} vs ${oppName}`;
+    document.getElementById("scMeta").textContent =
+      `Venue: ${activeMatch.venue} • Time: ${activeMatch.match_time} • Innings ${activeMatch.innings} • Rule: ${activeMatch.strike_rule}`;
+
+    const isReady = activeMatch.status === "READY";
+    document.getElementById("scReadyPanel").style.display = isReady ? "block" : "none";
+    if (isReady) {
+      document.getElementById("startBatTeam").innerHTML = `
+        <option value="${activeMatch.host_team_id}">${hostName}</option>
+        <option value="${activeMatch.opponent_team_id}">${oppName}</option>`;
+    }
+
+    renderScoreboard();
+  }
+
+  function isScorerAllowed() {
+    if (!activeMatch || activeMatch.status !== "LIVE") return false;
+    return myTeams().some(t => t.team_id === activeMatch.batting_team_id);
+  }
+
+  function renderScoreboard() {
+    const ov = `${Math.floor(scoreState.legalBalls / 6)}.${scoreState.legalBalls % 6}`;
+    document.getElementById("scScoreLine").textContent =
+      `${scoreState.runs}/${scoreState.wickets} (${ov} Ov)${scoreState.freeHitNext ? " • FREE HIT" : ""}`;
+    const s = scoreState.strikerIdx === 0 ? 0 : 1;
+    const ns = s === 0 ? 1 : 0;
+    document.getElementById("scPlayersLine").textContent =
+      `Striker: ${scoreState.batters[s]}* | Non-Striker: ${scoreState.batters[ns]} | Bowler: ${scoreState.bowler}`;
+
+    const allowed = isScorerAllowed();
+    const badge = document.getElementById("scModeBadge");
+    badge.textContent = allowed ? "SCORING ENABLED (BATTING TEAM)" : "VIEW-ONLY MODE";
+    badge.className = "badge" + (allowed ? "" : " warn");
+    document.getElementById("scControls").style.display = allowed ? "block" : "none";
+    document.getElementById("scLog").innerHTML = (scoreState.logs || []).map(x => `<div>${x}</div>`).join("") || "No balls yet.";
+  }
+
+  async function handleStartMatch() {
+    const batting_team_id = document.getElementById("startBatTeam").value;
+    const res = await apiPost("start_match", { match_id: activeMatch.match_id, batting_team_id });
+    if (res.ok) refreshAll(); else alert(res.error);
+  }
+
+  function applyPlayers() {
+    const s = document.getElementById("inpStriker").value.trim();
+    const ns = document.getElementById("inpNonStriker").value.trim();
+    const b = document.getElementById("inpBowler").value.trim();
+    if (s) scoreState.batters[scoreState.strikerIdx] = s;
+    if (ns) scoreState.batters[scoreState.strikerIdx === 0 ? 1 : 0] = ns;
+    if (b) scoreState.bowler = b;
+    renderScoreboard();
+  }
+
+  async function scoreBall(runsBat, isWicket, isNoBall) {
+    if (!isScorerAllowed()) return alert("View-only mode!");
+    stateHistory.push(JSON.stringify(scoreState));
+
+    const nbPenalty = isNoBall ? Number(activeMatch.no_ball_run || 0) : 0;
+    const fhAllowed = activeMatch.free_hit_enabled === "YES";
+    const rule = activeMatch.strike_rule || "intl";
+
+    const sBefore = scoreState.batters[scoreState.strikerIdx];
+    const nsBefore = scoreState.batters[scoreState.strikerIdx === 0 ? 1 : 0];
+    const wasFreeHit = scoreState.freeHitNext;
+
+    let wicketCounted = false;
+    if (isWicket && !wasFreeHit) { scoreState.wickets += 1; wicketCounted = true; }
+    scoreState.runs += runsBat + nbPenalty;
+    scoreState.freeHitNext = isNoBall && fhAllowed;
+
+    if (runsBat % 2 === 1) scoreState.strikerIdx = scoreState.strikerIdx === 0 ? 1 : 0;
+
+    if (!isNoBall) {
+      scoreState.legalBalls += 1;
+      if (scoreState.legalBalls % 6 === 0) {
+        const isOdd = (runsBat + nbPenalty) % 2 === 1;
+        if (rule === "intl") { if (isOdd) scoreState.strikerIdx = scoreState.strikerIdx === 0 ? 1 : 0; }
+        else { if (!isOdd) scoreState.strikerIdx = scoreState.strikerIdx === 0 ? 1 : 0; }
+        alert("Over పూర్తయింది! Next Bowler పేరు అప్‌డేట్ చేయండి.");
+      }
+    }
+
+    const overBall = `${Math.floor(scoreState.legalBalls / 6)}.${scoreState.legalBalls % 6}`;
+    scoreState.logs.unshift(`[${overBall}] ${scoreState.bowler} -> ${sBefore}: ${isNoBall ? "NB+" : ""}${runsBat}${wicketCounted ? " W" : ""}`);
+    renderScoreboard();
+
+    await apiPost("record_ball", {
+      match_id: activeMatch.match_id,
+      ball_data: {
+        innings: activeMatch.innings,
+        ball_seq: scoreState.logs.length,
+        over_ball: overBall,
+        bowler_name: scoreState.bowler,
+        striker_name: sBefore,
+        non_striker_name: nsBefore,
+        runs_bat: runsBat,
+        is_no_ball: isNoBall,
+        nb_penalty: nbPenalty,
+        is_wicket: wicketCounted,
+        was_free_hit: wasFreeHit
+      },
+      next_state_json: scoreState
+    });
+  }
+
+  async function handleUndo() {
+    if (!stateHistory.length) return;
+    scoreState = JSON.parse(stateHistory.pop());
+    renderScoreboard();
+    await apiPost("undo_ball", { match_id: activeMatch.match_id, restored_state_json: scoreState });
+  }
+
+  async function handleSwitchInnings() {
+    if (!confirm("1st ఇన్నింగ్స్ ముగించి ఆపోజిట్ టీమ్‌కి స్కోర్ బోర్డు ఇవ్వాలా?")) return;
+    const nextTeamId = activeMatch.batting_team_id === activeMatch.host_team_id
+      ? activeMatch.opponent_team_id : activeMatch.host_team_id;
+    scoreState = defaultState();
+    const res = await apiPost("switch_innings", {
+      match_id: activeMatch.match_id,
+      next_batting_team_id: nextTeamId,
+      next_state_json: scoreState
+    });
+    if (res.ok) refreshAll(); else alert(res.error);
+  }
+</script>
+</body>
+</html>
